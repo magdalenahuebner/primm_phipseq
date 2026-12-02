@@ -21,6 +21,15 @@ set.seed(632961)
 
 source(file.path("R", "helpers.R"))
 
+font_add(
+  family = "Arial",
+  regular = "/lisc/home/user/huebner/.local/share/fonts/Arial.ttf",
+  bold = "/lisc/home/user/huebner/.local/share/fonts/Arial Bold.ttf",
+  italic = "/lisc/home/user/huebner/.local/share/fonts/Arial Italic.ttf",
+  bolditalic = "/lisc/home/user/huebner/.local/share/fonts/Arial Bold Italic.ttf"
+)
+showtext::showtext_auto(FALSE)
+
 # ------------------------------------------------------------------------------
 # Command-line arguments
 # ------------------------------------------------------------------------------
@@ -82,7 +91,7 @@ withr::with_preserve_seed({
     peptide_library   = FALSE,  # using library from Weizmann Institute
     materialise_table = TRUE,
     auto_expand       = TRUE,
-    n_cores           = 10
+    n_cores           = N_CORES
   )
 })
 
@@ -140,7 +149,7 @@ comp_tps <- c(
 
 # Add more comparisons:
 # Vector of group variables and timepoints
-group_vars <- c("ORR", "toxicity", "colitis", "combiIO", "antibiotics", "ppi")
+group_vars <- c("ORR", "toxicity", "colitis", "combiIO", "antibiotics", "PPI")
 timepoints <- c("T0", "T1","T2","T3")
 levels2 <- c("yes","no")
 
@@ -168,6 +177,7 @@ cmp_within <- labs %>%
 # comparisons <- c(comp_main, comp_add)
 
 comparisons <- unique(c(comp_main, comp_tps, cmp_within$cmp))
+comparisons <- comp_main
 
 # Columns that are always retained when exporting data
 base_cols <- c("sample_id", "peptide_id", "group_char", "exist")
@@ -248,9 +258,11 @@ for (cmp in comparisons) {
     )
   
   # Prevalence-filtered data object
-  peptides_prev <- read.csv("data/raw/phipseq_data_prevalence_filtered.csv") %>%
-    select(-name) %>% names()
-  ps_prev <- ps_cmp %>% filter(peptide_id %in% peptides_prev)
+  ps_prev <- ps_cmp %>%
+    add_count(peptide_id, wt = exist, name = "n_exist") %>%
+    add_count(peptide_id, name = "n_total") %>%
+    filter(n_exist / n_total >= 0.10) %>%
+    select(-n_exist, -n_total)
 
   # Persist the filtered dataset used for downstream frameworks.
   make_and_save(
@@ -288,7 +300,7 @@ for (cmp in comparisons) {
   ggsave(
     filename = file.path(out_dir, "enrichment_counts.pdf"),
     plot = p_enrich,
-    width = 18, height = 9, units = "cm",
+    width = 17.6, height = 8.8, units = "cm",
     device = cairo_pdf, bg = "white"
   )
 
@@ -377,7 +389,7 @@ for (cmp in comparisons) {
   ggsave(
     filename = file.path(out_dir, "alpha_diversity", "plot_alpha_diversity.pdf"),
     plot = p_alpha,
-    width = 18, height = 9, units = "cm",
+    width = 17.6, height = 8.8, units = "cm",
     device = cairo_pdf, bg = "white"
   )
   
@@ -440,20 +452,27 @@ for (cmp in comparisons) {
     group_col = "group_char",
     show_ellipses = FALSE,
     show_centroids = TRUE,
-    point_size = 2
+    point_size = 2,
+    point_alpha = 0.8
   ) +
     stat_ellipse(
       aes(group = group_char),
-      colour = "grey70",
-      linetype = "dashed"
+      colour = "grey60",
+      linetype = "dashed",
+      linewidth = 0.8
     ) +
-    scale_colour_manual(values = group_palette) +
+    scale_colour_manual(
+      values = group_palette,
+      labels = \(x) sub("_.*", "", x)
+    ) +
     theme(
       text = element_text(size = 12, family = "Arial"),
       legend.title = element_blank(),
       legend.text = element_text(size = 12),
       axis.title = element_text(face = "plain"),
-      plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt")
+      plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt"),
+      legend.position = "right",
+      legend.direction = "vertical"
     ) +
     annotate(
       "text",
@@ -470,13 +489,13 @@ for (cmp in comparisons) {
   ggsave(
     filename = file.path(out_dir, "beta_diversity", "pcoa_plot.pdf"),
     plot = p_pcoa,
-    width = 9, height = 9, units = "cm",
+    width = 8.8, height = 8.8, units = "cm",
     device = cairo_pdf, bg = "white"
   )
   ggsave(
     filename = file.path(out_dir, "beta_diversity", "pcoa_plot_noleg.pdf"),
     plot = p_pcoa_noleg,
-    width = 9, height = 9, units = "cm",
+    width = 8.8, height = 8.8, units = "cm",
     device = cairo_pdf, bg = "white"
   )
   
@@ -490,7 +509,7 @@ for (cmp in comparisons) {
   ggsave(
     filename = file.path(out_dir, "beta_diversity", "scree_plot.pdf"),
     plot = p_scree,
-    width = 9, height = 9, units = "cm",
+    width = 8.8, height = 8.8, units = "cm",
     device = cairo_pdf, bg = "white"
   )
 
@@ -504,10 +523,10 @@ for (cmp in comparisons) {
     tp1 <- str_extract(var1, "T[0-9]+")
     tp2 <- str_extract(var2, "T[0-9]+")
 
-    ps_1 <- ps_prev %>%
+    ps_1 <- ps_cmp %>%
       filter(response == resp1, timepoint == tp1) %>%
       select(patientid, peptide_id, fold_change, exist)
-    ps_2 <- ps_prev %>%
+    ps_2 <- ps_cmp %>%
       filter(response == resp2, timepoint == tp2) %>%
       select(patientid, peptide_id, fold_change, exist)
 
@@ -611,8 +630,8 @@ for (cmp in comparisons) {
         text = element_text(size = 12, family = "Arial"),
         plot.subtitle = element_text(size = 12, family = "Arial", hjust = 0),
         axis.title = element_text(face = "plain"),
-        axis.title.y.right = element_text(margin = margin(l = 8), angle = 90, vjust = 0.5),
-        axis.title.y.left  = element_text(margin = margin(r = 8)),
+        axis.title.y.right = element_text(margin = margin(l = 3), angle = 90, vjust = 0.5),
+        axis.title.y.left  = element_text(margin = margin(r = -1)),
         panel.grid = element_blank(),
         plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt"),
         legend.position = "none"
@@ -621,7 +640,7 @@ for (cmp in comparisons) {
     ggsave(
       filename = file.path(out_dir, "beta_diversity", "corr_histogram_plot.pdf"),
       plot = p_corr_hist,
-      width = 9, height = 9, units = "cm",
+      width = 8.8, height = 8.8, units = "cm",
       device = cairo_pdf, bg = "white"
     )
   }
@@ -634,11 +653,13 @@ for (cmp in comparisons) {
   # ----------------------------------------------------------------------------
   data_frameworks <- readRDS(file.path(out_dir, paste0(label_dir, "_data_prev.rds")))
   data_frameworks$group_char <- factor(data_frameworks$group_char, levels = cmp)
-  peptide_library <- readRDS(file = file.path("results", "peptide_library.rds"))
+  peptide_library <- readRDS(file = file.path("results", "peptide_library.rds")) %>%
+    mutate(is_bacteroidales = if_else(order == "Bacteroidales", TRUE, FALSE))
 
   dir.create(file.path(out_dir, "POP_framework"), recursive = T, showWarnings = F)
   
   pep_tbl_rds <- file.path(out_dir, "POP_framework", "single_peptide.rds")
+  pep_tbl_csv <- file.path(out_dir, "POP_framework", "single_peptide.csv")
   if(!file.exists(pep_tbl_rds) | FORCE) {
     pep_tbl <- phiper::ph_prevalence_compare(
       x                 = data_frameworks,
@@ -650,8 +671,8 @@ for (cmp in comparisons) {
       collect           = TRUE
     )
     pep_tbl <- pep_tbl %>%
-      filter(prop1 > 0, prop2 > 0) %>%
-      mutate(ratio = prop1 / prop2) %>%
+      # filter(prop1 > 0, prop2 > 0) %>%
+      # mutate(ratio = prop1 / prop2) %>%
       filter(!is.na(ratio), ratio != 1)
 
     saveRDS(pep_tbl, pep_tbl_rds)
@@ -692,7 +713,8 @@ for (cmp in comparisons) {
       peptide_library,
       by = c("feature" = "peptide_id")
     ) %>%
-    mutate(is_library = 1)
+    mutate(is_library = TRUE)
+  write.csv(pep_tbl_peplib, pep_tbl_csv)
 
   N1 <- unique(pep_tbl_peplib$N1)
   N2 <- unique(pep_tbl_peplib$N2)
@@ -705,17 +727,18 @@ for (cmp in comparisons) {
     "is_IgA"           = "IgA",
     "is_probio"        = "Probiotic",
     "is_bac_flagella"  = "Flagellins",
-    # "is_infect"        = "VFDB",
+    "is_infect"        = "VFDB",
     "is_phage"         = "Phages",
     "is_allergens"     = "Allergens",
-    "is_IEDB_or_cntrl" = "IEDB controls"
+    "is_IEDB_or_cntrl" = "IEDB controls",
+    "is_EBV"           = "EBV",
+    "is_bacteroidales" = "Bacteroidales"
   )
   
   pep_tbl_peplib_long <- pep_tbl_peplib %>%
     mutate(
-      is_microbiome = as.integer(
-        coalesce(is_PNP, 0L) == 1L | coalesce(is_nonPNP_strains, 0L) == 1L
-      )
+      is_microbiome = coalesce(is_PNP, FALSE) == TRUE |
+        coalesce(is_nonPNP_strains, FALSE) == TRUE
     ) %>%
     select(feature, ratio, all_of(names(family_cols))) %>%
     pivot_longer(
@@ -723,7 +746,7 @@ for (cmp in comparisons) {
       names_to = "family",
       values_to = "present"
     ) %>%
-    filter(present == 1) %>%
+    filter(present) %>%
     mutate(family_lab = factor(family_cols[family], levels = family_cols))
   
   # Set colours
@@ -734,10 +757,12 @@ for (cmp in comparisons) {
     "IgA"                = "#9D7660",
     "Probiotic"          = "#8CD17D",
     "Flagellins"         = "#59A14F",
-    # "VFDB"               = "#D37295",
+    "VFDB"               = "#D37295",
     "Phages"             = "#B6992D",
     "Allergens"          = "#499894",
-    "IEDB controls"      = "#86BCB6"
+    "IEDB controls"      = "#86BCB6",
+    "EBV"                = "#73429B",
+    "Bacteroidales"      = "#C64C8D"
   )
   
   # MW test (all categories)
@@ -802,13 +827,13 @@ for (cmp in comparisons) {
   
   p_static$data <- p_static$data %>%
     mutate(
-      pt_size = if_else(is_bac_flagella == 1, 2, 1),
-      legend_group = if_else(is_bac_flagella == 1, legend_lab, NA_character_)
+      pt_size = if_else(is_bac_flagella == "yes", 2, 1),
+      legend_group = if_else(is_bac_flagella == "yes", legend_lab, NA_character_)
     )
 
   p_static <- p_static +
     geom_point(
-      data = p_static$data %>% filter(is_bac_flagella != 1),
+      data = p_static$data %>% filter(is_bac_flagella != "yes"),
       aes(x = percent1, y = percent2),
       colour = "grey70",
       size = 1.2,
@@ -817,7 +842,7 @@ for (cmp in comparisons) {
       show.legend = FALSE
     ) +
     geom_point(
-      data = p_static$data %>% filter(is_bac_flagella == 1),
+      data = p_static$data %>% filter(is_bac_flagella == "yes"),
       aes(x = percent1, y = percent2, colour = legend_group),
       size = 2,
       alpha = 0.5,
@@ -830,17 +855,215 @@ for (cmp in comparisons) {
     guides(colour = guide_legend(override.aes = list(size = 2.5, alpha = 0.5)))
   
   ggsave(
-    filename = file.path(paste0(out_name, "_static.pdf")),
+    filename = file.path(paste0(out_name, "_static_Flagellins.pdf")),
     plot = p_static,
-    width = 9, height = 9, units = "cm",
+    width = 8.8, height = 8.8, units = "cm",
+    device = cairo_pdf, bg = "white"
+  )
+
+  # ----------------------------------------------------------------------------
+  # EBV scatter plot (5?)
+  # ----------------------------------------------------------------------------
+  # Extract adjusted p-value
+  pval_mw <- pval_mw_df %>% 
+    filter(group1 == "Complete library", group2 == "EBV") %>%
+    pull(p.adj)
+  
+  # Removing datapoints where is_flagellum is NA, so NAs won't be plotted
+  # Alternatively could set NAs to FALSE in peptide_library to plot NAs too
+  keep_flag <- peptide_library %>% filter(!is.na(is_EBV))
+  pep_tbl_flag <- pep_tbl %>% filter(feature %in% keep_flag$peptide_id)
+  
+  legend_lab <- paste0("EBV (p = ", format_pval(pval_mw), ")")
+  
+  p_static <- scatter_static(
+    df = pep_tbl_flag,
+    rank = "peptide_id",
+    xlab = var1,
+    ylab = var2,
+    color_by = "is_EBV",
+    color_title = NULL,
+    point_size = 2,
+    point_alpha = 0,
+    font_size = 12
+  ) +
+    coord_cartesian(xlim = c(-2, 102), ylim = c(-2, 102), expand = TRUE) +
+    theme(
+      text = element_text(size = 12, family = "Arial"),
+      legend.position = c(0, 1), 
+      legend.justification = c("left", "top"), 
+      legend.title = element_blank(),
+      axis.title = element_text(face = "plain"),
+      legend.text = element_text(size = 12),
+      plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt")
+    ) +
+    labs(
+      x = paste0(
+        "% of ", var1, " with a peptide \nsignificantly bound ",
+        "(n = ", N1, ")"
+      ),
+      y = paste0(
+        "% of ", var2, " with a peptide \nsignificantly bound ",
+        "(n = ", N2, ")"
+      )
+    )
+  
+  p_static$data <- p_static$data %>%
+    left_join(
+      peptide_library %>% select(peptide_id, Entry),
+      by = c("feature" = "peptide_id")
+    ) %>%
+    mutate(
+      pt_size = if_else(is_EBV == "yes", 2, 1),
+      legend_group = if_else(is_EBV == "yes", legend_lab, NA_character_),
+      ebv_shape = case_when(
+        is_EBV == "yes" & Entry == "P03211" ~ "EBNA-1",
+        # is_EBV == "yes" & Entry == "P0C6Z0" ~ "BMRF1",
+        TRUE ~ NA_character_
+      )
+    )
+
+ p_static <- p_static +
+  geom_point(
+    data = p_static$data %>% filter(is_EBV != "yes"),
+    aes(x = percent1, y = percent2),
+    colour = "grey70",
+    size = 1.2,
+    alpha = 0.5,
+    inherit.aes = FALSE,
+    show.legend = FALSE
+  ) +
+  geom_point(
+    data = p_static$data %>% filter(is_EBV == "yes"),
+    aes(x = percent1, y = percent2, colour = legend_group),
+    size = 2,
+    alpha = 0.5,
+    inherit.aes = FALSE
+  ) +
+  # overlay markers on top, only for EBNA-1 / BMRF1
+  geom_point(
+    data = p_static$data %>% filter(ebv_shape %in% c("EBNA-1")),
+    # data = p_static$data %>% filter(ebv_shape %in% c("EBNA-1", "BMRF1")),
+    aes(x = percent1, y = percent2, shape = ebv_shape),
+    colour = "black",
+    size = 1,
+    alpha = 1,
+    inherit.aes = FALSE
+  ) +
+  scale_colour_manual(
+    values = c(setNames(peptide_palette[["EBV"]], legend_lab))
+  ) +
+  scale_shape_manual(
+    name = NULL,
+    values = c("EBNA-1" = 17),
+    # values = c("EBNA-1" = 17, "BMRF1" = 21),
+    na.translate = FALSE
+  ) +
+  scale_size_identity() +
+  guides(
+    colour = guide_legend(order = 1, override.aes = list(size = 2.5, alpha = 0.5)),
+    shape  = guide_legend(order = 2, override.aes = list(size = 1.5, colour = "black"))
+  ) +
+  theme(legend.spacing.y = unit(-10, "pt"))
+
+  ggsave(
+    filename = file.path(paste0(out_name, "_static_EBV.pdf")),
+    plot = p_static,
+    width = 8.8, height = 8.8, units = "cm",
     device = cairo_pdf, bg = "white"
   )
   
   # ----------------------------------------------------------------------------
+  # Bacteroidales scatter plot (5?)
+  # ----------------------------------------------------------------------------
+  # Extract adjusted p-value
+  pval_mw <- pval_mw_df %>% 
+    filter(group1 == "Complete library", group2 == "Bacteroidales") %>%
+    pull(p.adj)
+  
+  # Removing datapoints where is_flagellum is NA, so NAs won't be plotted
+  # Alternatively could set NAs to FALSE in peptide_library to plot NAs too
+  keep_flag <- peptide_library %>% filter(!is.na(is_bacteroidales))
+  pep_tbl_flag <- pep_tbl %>% filter(feature %in% keep_flag$peptide_id)
+  
+  legend_lab <- paste0("Bacteroidales (p = ", format_pval(pval_mw), ")")
+  
+  p_static <- scatter_static(
+    df = pep_tbl_flag,
+    rank = "peptide_id",
+    xlab = var1,
+    ylab = var2,
+    color_by = "is_bacteroidales",
+    color_title = NULL,
+    point_size = 2,
+    point_alpha = 0,
+    font_size = 12
+  ) +
+    coord_cartesian(xlim = c(-2, 102), ylim = c(-2, 102), expand = TRUE) +
+    theme(
+      text = element_text(size = 12, family = "Arial"),
+      legend.position = c(0, 1), 
+      legend.justification = c("left", "top"), 
+      legend.title = element_blank(),
+      axis.title = element_text(face = "plain"),
+      legend.text = element_text(size = 12),
+      plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt")
+    ) +
+    labs(
+      x = paste0(
+        "% of ", var1, " with a peptide \nsignificantly bound ",
+        "(n = ", N1, ")"
+      ),
+      y = paste0(
+        "% of ", var2, " with a peptide \nsignificantly bound ",
+        "(n = ", N2, ")"
+      )
+    )
+  
+  p_static$data <- p_static$data %>%
+    mutate(
+      pt_size = if_else(is_bacteroidales == "yes", 2, 1),
+      legend_group = if_else(is_bacteroidales == "yes", legend_lab, NA_character_)
+    )
+
+  p_static <- p_static +
+    geom_point(
+      data = p_static$data %>% filter(is_bacteroidales != "yes"),
+      aes(x = percent1, y = percent2),
+      colour = "grey70",
+      size = 1.2,
+      alpha = 0.5,
+      inherit.aes = FALSE,
+      show.legend = FALSE
+    ) +
+    geom_point(
+      data = p_static$data %>% filter(is_bacteroidales == "yes"),
+      aes(x = percent1, y = percent2, colour = legend_group),
+      size = 2,
+      alpha = 0.5,
+      inherit.aes = FALSE
+    ) +
+    scale_colour_manual(
+      values = c(setNames(peptide_palette[["Bacteroidales"]], legend_lab))
+    ) +
+    scale_size_identity() +
+    guides(colour = guide_legend(override.aes = list(size = 2.5, alpha = 0.5)))
+  
+  ggsave(
+    filename = file.path(paste0(out_name, "_static_Bacteroidales.pdf")),
+    plot = p_static,
+    width = 8.8, height = 8.8, units = "cm",
+    device = cairo_pdf, bg = "white"
+  )
+
+  # ----------------------------------------------------------------------------
   # Boxplot - peptide categories (each dot = peptide) (2b)
   # ----------------------------------------------------------------------------
   # Stacked y positions so brackets don't overlap
-  max_y <- quantile(pep_tbl_peplib_long$ratio, 0.95, na.rm = TRUE) + 0.4
+  pep_tbl_peplib_long <- pep_tbl_peplib_long %>% 
+    filter(family_lab != "EBV") %>%
+    filter(family_lab != "Bacteroidales")
+  max_y <- quantile(pep_tbl_peplib_long$ratio, 0.95, na.rm = TRUE) + 1.2
 
   # Keep factor order exactly as used in the plot
   x_levels <- levels(factor(pep_tbl_peplib_long$family_lab))
@@ -848,6 +1071,8 @@ for (cmp in comparisons) {
 
   # Build p-value table for only comparisons involving Flagellins
   pdat <- pval_mw_df %>%
+    filter(group1 != "EBV" & group2 != "EBV") %>%
+    filter(group1 != "Bacteroidales" & group2 != "Bacteroidales") %>%
     filter(group1 == "Flagellins" | group2 == "Flagellins") %>%
     mutate(
       other_group = if_else(group1 == "Flagellins", group2, group1),
@@ -863,7 +1088,7 @@ for (cmp in comparisons) {
     # Alternate left/right from inside to outside
     arrange(dist, factor(side, levels = c("left", "right"))) %>%
     mutate(
-      y.position = max_y * (1 + 0.11 * row_number())
+      y.position = max_y * (1 + 0.1 * row_number())
     )
 
   # Boxplot (each dot = peptide)
@@ -875,7 +1100,7 @@ for (cmp in comparisons) {
     geom_hline(yintercept = 1, linetype = "dashed", color = "red") +
     scale_fill_manual(values = peptide_palette) +
     coord_cartesian(
-      ylim = c(0, quantile(pep_tbl_peplib_long$ratio, 0.95, na.rm = TRUE) + 3.5)
+      ylim = c(0, quantile(pep_tbl_peplib_long$ratio, 0.95, na.rm = TRUE) + 4.2)
     ) +
     stat_pvalue_manual(
       pdat,
@@ -907,7 +1132,7 @@ for (cmp in comparisons) {
   ggsave(
     filename = file.path(paste0(out_name, "_pep_box.pdf")),
     plot = p_pep_box,
-    width = 18, height = 9, units = "cm",
+    width = 17.6, height = 8.8, units = "cm",
     device = cairo_pdf, bg = "white"
   )
   
@@ -949,10 +1174,10 @@ for (cmp in comparisons) {
 #         rank_feature_keep   = list(
 #           phylum  = NULL, class = NULL, order = NULL, family = NULL, genus = NULL,
 #           species = NULL,
-#           is_auto = "1", is_infect = "1", is_EBV = "1", is_toxin = "1",
-#           is_PNP = "1", is_EM = "1", is_MPA  = "1", is_patho = "1", 
-#           is_probio = "1", is_IgA = "1", is_bac_flagella = "1", 
-#           is_allergens = "1"
+#           is_auto = "TRUE", is_infect = "TRUE", is_EBV = "TRUE", is_toxin = "TRUE",
+#           is_PNP = "TRUE", is_EM = "TRUE", is_MPA  = "TRUE", is_patho = "TRUE", 
+#           is_probio = "TRUE", is_IgA = "TRUE", is_bac_flagella = "TRUE", 
+#           is_allergens = "TRUE"
 #         ),
 #         log                 = LOG,
 #         log_file            = log_file_current,
@@ -975,6 +1200,145 @@ future::plan(original_plan)
 # ------------------------------------------------------------------------------
 # FIGURE 1 (cross-comparison)
 # ------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
+# Metadata table (1b)
+# ------------------------------------------------------------------------------
+meta <- read.csv(file.path("data/raw", "samples_metadata_28.04.26.csv"))
+tps <- c("T0","T1","T2","T3")
+
+safe_percentage <- function(numerator, denominator){
+  if (denominator > 0) numerator/denominator*100 else NA_real_
+}
+
+format_count_percentage <- function(count, percentage){
+  if (is.na(percentage)) sprintf("%s (nan)", count)
+  else sprintf("%s (%.1f)", count, percentage)
+}
+
+out <- list()
+for (tp in tps) {
+
+  df <- meta %>% filter(timepoint == tp)
+  n_samples <- nrow(df)
+
+  count_female  <- sum(df$sex == "female", na.rm = TRUE)
+  count_pfs12   <- sum(df$PFS12 == "yes", na.rm = TRUE)
+  count_orr   <- sum(df$ORR == "yes", na.rm = TRUE)
+  count_tox   <- sum(df$toxicity == "yes", na.rm = TRUE)
+  count_col   <- sum(df$colitis == "yes", na.rm = TRUE)
+  count_combiIO <- sum(df$combiIO == "yes", na.rm = TRUE)
+  count_antib <- sum(df$antibiotics == "yes", na.rm = TRUE)
+  count_ppi <- sum(df$ppi == "yes", na.rm = TRUE)
+
+  summary_vec <- c(
+    
+    "Total, n (%)" = sprintf("%s (100)", n_samples),
+
+    "Age (years)" = sprintf(
+      "%.1f [%.1f; %.1f]",
+      median(df$age, na.rm = TRUE),
+      quantile(df$age, 0.25, na.rm = TRUE),
+      quantile(df$age, 0.75, na.rm = TRUE)
+    ),
+
+    "BMI (kg/m^2)" = sprintf(
+      "%.1f [%.1f; %.1f]",
+      median(df$bmi, na.rm = TRUE),
+      quantile(df$bmi, 0.25, na.rm = TRUE),
+      quantile(df$bmi, 0.75, na.rm = TRUE)
+    ),
+
+    "Sex (female), n (%)" = format_count_percentage(
+      count_female,
+      safe_percentage(count_female, n_samples)
+    ),
+
+    "PFS12, n (%)" = format_count_percentage(
+      count_pfs12,
+      safe_percentage(count_pfs12, n_samples)
+    ),
+
+    "ORR, n (%)" = format_count_percentage(
+      count_orr,
+      safe_percentage(count_orr, n_samples)
+    ),
+
+    "Toxicity, n (%)" = format_count_percentage(
+      count_tox,
+      safe_percentage(count_tox, n_samples)
+    ),
+
+    "Colitis, n (%)" = format_count_percentage(
+      count_col,
+      safe_percentage(count_col, n_samples)
+    ),
+  
+    "CombiIO, n (%)" = format_count_percentage(
+      count_combiIO,
+      safe_percentage(count_combiIO, n_samples)
+    ),
+
+    "Antibiotics, n (%)" = format_count_percentage(
+      count_antib,
+      safe_percentage(count_antib, n_samples)
+    ),
+
+    "PPI, n (%)" = format_count_percentage(
+      count_ppi,
+      safe_percentage(count_ppi, n_samples)
+    )
+  )
+
+  out[[tp]] <- summary_vec
+}
+
+table1_df <- as.data.frame(out, check.names = FALSE) %>% rownames_to_column("Type")
+colnames(table1_df)[1] <- ""
+fontsize <- 6
+
+g <- tableGrob(
+  table1_df,
+  rows = NULL,
+  theme = ttheme_default(
+    core = list(
+      fg_params = list(
+        fontfamily = "Arial",
+        fontsize = fontsize,
+        col = "black",
+        hjust = 0.5,
+        x = 0.5
+      ),
+      bg_params = list(fill = "white", col = "black", lwd = 1),
+      padding = unit(c(1.3, 1.5), "mm")  # (vertical, horizontal)
+    ),
+    colhead = list(
+      fg_params = list(
+        fontfamily = "Arial",
+        fontsize = fontsize,
+        col = "black"
+      ),
+      bg_params = list(fill = "white", col = "black", lwd = 1),
+      padding = unit(c(1.3, 1.5), "mm")
+    )
+  )
+)
+
+# First column left aligned
+idx_left <- which(g$layout$l == 1 & g$layout$name %in% c("core-fg", "colhead-fg"))
+for (i in idx_left) {
+  g$grobs[[i]]$hjust <- 0
+  g$grobs[[i]]$x <- unit(0.04, "npc")
+}
+
+cairo_pdf(
+  file.path("results", "table_meta.pdf"),
+  width = 9/2.54, 
+  height = 4.5/2.54, 
+  family = "Arial"
+)
+grid.draw(g)
+dev.off()
+
 # ------------------------------------------------------------------------------
 # Correlation coefficients (Heatmap) (1e)
 # ------------------------------------------------------------------------------
@@ -1087,7 +1451,7 @@ p_corr_heat <- ggplot(df_comb, aes(x = x_comb, y = y_comb, fill = pearson)) +
     option = "plasma",
     breaks = seq(0, 1, 0.1),
     guide = guide_colorbar(
-      barheight = unit(0.75, "npc"),
+      barheight = unit(0.74, "npc"),
       barwidth  = unit(0.3, "cm"),
       frame.colour = "black",
       frame.linewidth = 0.2
@@ -1116,13 +1480,13 @@ p_corr_heat <- ggplot(df_comb, aes(x = x_comb, y = y_comb, fill = pearson)) +
   coord_fixed() +
   geom_vline(
     xintercept = length(common_r) + 0.5,
-    linewidth = 0.35, 
+    linewidth = 0.5, 
     colour = "white", 
     linetype = "dashed"
   ) +
   geom_hline(
     yintercept = length(common_r) + 0.5,
-    linewidth = 0.35, 
+    linewidth = 0.5, 
     colour = "white", 
     linetype = "dashed"
   ) +
@@ -1149,7 +1513,7 @@ p_corr_heat <- ggplot(df_comb, aes(x = x_comb, y = y_comb, fill = pearson)) +
 ggsave(
   filename = file.path("results", "corr_heatmap_plot.pdf"),
   plot = p_corr_heat,
-  width = 8.8, height = 8.8, units = "cm",
+  width = 8.4, height = 8.4, units = "cm",
   device = cairo_pdf, bg = "white"
 )
 
@@ -1187,7 +1551,6 @@ matched_df <- bind_rows(
   )
 
 # Compute significance between R/NR at each timepoint comparison
-
 stats_tests <- compare_means(
   value ~ group,
   data  = matched_df,
@@ -1236,13 +1599,14 @@ p_corr_bars <- ggplot(matched_df, aes(x = time_comp, y = mean, fill = group)) +
     plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt"),
     legend.title = element_blank(),
     legend.text = element_text(size = 12),
-    legend.position = "bottom"
+    legend.position = "bottom",
+    legend.margin = margin(t = -10)
   )
 
 ggsave(
   filename = file.path("results", "corr_bars_plot.pdf"),
   plot = p_corr_bars,
-  width = 9, height = 9, units = "cm",
+  width = 8.8, height = 8.8, units = "cm",
   device = cairo_pdf, bg = "white"
 )
 
@@ -1260,8 +1624,8 @@ for(cmp_pair in c(comp_main[1:4], cmp_within$cmp)) {
   pval_mw_df_all[[cmp]] <- read.csv(file.path("results", cmp, "POP_framework", "pval_mw_df.csv"))
 }
 
-flagellins <- peptide_library %>% filter(is_bac_flagella == 1) %>% pull(peptide_id)
-class_lvls <- c("response (R/NR)", unique(labs$group_type))
+flagellins <- peptide_library %>% filter(is_bac_flagella == TRUE) %>% pull(peptide_id)
+class_lvls <- c("PFS12 \n(R/NR)", unique(labs$group_type))
 
 class_tp_df <- bind_rows(pep_tbl_all, .id = "contrast") %>%
   filter(feature %in% flagellins) %>%
@@ -1269,7 +1633,7 @@ class_tp_df <- bind_rows(pep_tbl_all, .id = "contrast") %>%
     tp = str_extract(group1, "T\\d+$"),
     grp = str_remove(group1, "_T\\d+$"),
     class = case_when(
-      grp %in% c("R", "NR") ~ "response (R/NR)",
+      grp %in% c("R", "NR") ~ "PFS12 \n(R/NR)",
       str_detect(grp, "_") ~ str_extract(grp, "^[^_]+"),
       TRUE ~ grp
     ),
@@ -1280,7 +1644,7 @@ class_tp_df <- bind_rows(pep_tbl_all, .id = "contrast") %>%
 ypos_df <- class_tp_df %>%
   group_by(class, tp) %>%
   summarise(
-    y.position = boxplot.stats(ratio)$stats[5] + 0.5, 
+    y.position = boxplot.stats(ratio)$stats[5] + 0.4, 
     .groups = "drop"
   )
 
@@ -1331,7 +1695,7 @@ p_class_tp_box <- class_tp_df %>%
     axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1),
     axis.title = element_text(face = "plain"),
     plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt"),
-    legend.position = c(0.02, 0.98),
+    legend.position = c(0.02, 1.02),
     legend.justification = c(0, 1),
     legend.title = element_text(face = "plain"),
     legend.text = element_text(size = 12)
@@ -1340,7 +1704,7 @@ p_class_tp_box <- class_tp_df %>%
 ggsave(
   filename = file.path("results", "class_tp_box_plot.pdf"),
   plot = p_class_tp_box,
-  width = 18, height = 9, units = "cm",
+  width = 17.6, height = 8.8, units = "cm",
   device = cairo_pdf, bg = "white"
 )
 
@@ -1351,7 +1715,7 @@ ggsave(
 # Serum collection time relative to IO start (weeks)
 # ------------------------------------------------------------------------------
 # Sample metadata
-meta <- read.csv(file.path("data/raw", "metadata_fixed_all.csv"))
+meta <- read.csv(file.path("data/raw", "samples_metadata_28.04.26.csv"))
 
 meta <- meta %>%
   mutate(
@@ -1416,148 +1780,294 @@ p_time_diff <- meta %>%
 ggsave(
   filename = file.path("results", "time_diff_plot.pdf"),
   plot = p_time_diff,
-  width = 9, height = 9, units = "cm",
+  width = 8.8, height = 8.8, units = "cm",
   device = cairo_pdf, bg = "white"
 )
 
 # ------------------------------------------------------------------------------
-# FIGURE 1
+# Heatmap of demographic and clinical characteristics
 # ------------------------------------------------------------------------------
+vars <- c(
+  "PFS12 (R/NR)",
+  "ORR",
+  "toxicity",
+  "colitis",
+  "combiIO",
+  "antibiotics",
+  "PPI"
+)
+
+meta_bin <- meta %>%
+  rename(PPI = ppi, `PFS12 (R/NR)` = PFS12) %>%  # for plotting
+  select(patientid, all_of(vars)) %>%
+  distinct() %>%
+  select(-patientid) %>%
+  mutate(across(everything(), ~ ifelse(. == "yes", 1, 0)))
+
 # ------------------------------------------------------------------------------
-# Metadata table (1b)
+# Pairwise Fisher tests + Odds Ratios
 # ------------------------------------------------------------------------------
-meta <- read.csv(file.path("data/raw", "metadata_fixed_all.csv"))
-tps <- c("T0","T1","T2","T3")
 
-safe_percentage <- function(numerator, denominator){
-  if (denominator > 0) numerator/denominator*100 else NA_real_
-}
-
-format_count_percentage <- function(count, percentage){
-  if (is.na(percentage)) sprintf("%s (nan)", count)
-  else sprintf("%s (%.1f)", count, percentage)
-}
-
-out <- list()
-for (tp in tps) {
-
-  df <- meta %>% filter(timepoint == tp)
-  n_samples <- nrow(df)
-
-  count_female  <- sum(df$sex == "female", na.rm = TRUE)
-  count_pfs12   <- sum(df$PFS12 == "yes", na.rm = TRUE)
-  count_orr   <- sum(df$ORR == "yes", na.rm = TRUE)
-  count_tox   <- sum(df$toxicity == "yes", na.rm = TRUE)
-  count_col   <- sum(df$colitis == "yes", na.rm = TRUE)
-  count_combiIO <- sum(df$combiIO == "yes", na.rm = TRUE)
-  count_antib <- sum(df$antibiotics == "yes", na.rm = TRUE)
-  count_ppi <- sum(df$ppi == "yes", na.rm = TRUE)
-
-  summary_vec <- c(
+results <- expand.grid(
+  var1 = vars,
+  var2 = vars,
+  stringsAsFactors = FALSE
+) %>%
+  filter(var1 != var2) %>%
+  rowwise() %>%
+  mutate(
     
-    "Total, n (%)" = sprintf("%s (100)", n_samples),
-
-    "Age (years)" = sprintf(
-      "%.1f [%.1f; %.1f]",
-      median(df$age, na.rm = TRUE),
-      quantile(df$age, 0.25, na.rm = TRUE),
-      quantile(df$age, 0.75, na.rm = TRUE)
+    # contingency table
+    tbl = list(
+      table(
+        meta_bin[[var1]],
+        meta_bin[[var2]]
+      )
     ),
 
-    "BMI (kg/m^2)" = sprintf(
-      "%.1f [%.1f; %.1f]",
-      median(df$bmi, na.rm = TRUE),
-      quantile(df$bmi, 0.25, na.rm = TRUE),
-      quantile(df$bmi, 0.75, na.rm = TRUE)
-    ),
+    # fisher test
+    fisher = list(fisher.test(tbl)),
 
-    "Sex (female), n (%)" = format_count_percentage(
-      count_female,
-      safe_percentage(count_female, n_samples)
-    ),
+    p_value = fisher$p.value,
+    odds_ratio = fisher$estimate
+  ) %>%
+  ungroup()
 
-    "Response, n (%)" = format_count_percentage(
-      count_pfs12,
-      safe_percentage(count_pfs12, n_samples)
-    ),
+# ------------------------------------------------------------------------------
+# Multiple testing correction
+# ------------------------------------------------------------------------------
 
-    "ORR, n (%)" = format_count_percentage(
-      count_orr,
-      safe_percentage(count_orr, n_samples)
-    ),
+results <- results %>%
+  mutate(
+    p_adj = p.adjust(p_value, method = "BH")
+  )
 
-    "Toxicity, n (%)" = format_count_percentage(
-      count_tox,
-      safe_percentage(count_tox, n_samples)
-    ),
+# ------------------------------------------------------------------------------
+# Prepare labels for plotting
+# ------------------------------------------------------------------------------
 
-    "Colitis, n (%)" = format_count_percentage(
-      count_col,
-      safe_percentage(count_col, n_samples)
-    ),
+results <- results %>%
+  mutate(
+    log2_or = log2(odds_ratio),
+
+    signif_label = case_when(
+      p_adj < 0.001 ~ "***",
+      p_adj < 0.01  ~ "**",
+      p_adj < 0.05  ~ "*",
+      TRUE ~ ""
+    )
+  )
+
+# ------------------------------------------------------------------------------
+# Heatmap
+# ------------------------------------------------------------------------------
+
+ggplot(results, aes(x = var1, y = var2, fill = log2_or)) +
+
+  geom_tile(color = "white") +
+
+  geom_text(aes(label = signif_label),
+            size = 6,
+            fontface = "bold") +
+
+  scale_fill_gradient2(
+    low = "#2166AC",
+    mid = "white",
+    high = "#B2182B",
+    midpoint = 0,
+    name = "log2(OR)"
+  ) +
+
+  labs(
+    title = "Association between clinical metadata variables",
+    subtitle = "Color = log2 odds ratio, stars = BH-adjusted Fisher exact test",
+    x = NULL,
+    y = NULL
+  ) +
+
+  theme_minimal(base_size = 14) +
+
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid = element_blank()
+  )
+
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(purrr)
+
+# ------------------------------------------------------------------------------
+# Heatmap of demographic and clinical characteristics
+# ------------------------------------------------------------------------------
+
+vars <- c(
+  "PFS12 (R/NR)",
+  "ORR",
+  "toxicity",
+  "colitis",
+  "combiIO",
+  "antibiotics",
+  "PPI"
+)
+
+meta_bin <- meta %>%
+  rename(PPI = ppi, `PFS12 (R/NR)` = PFS12) %>%
+  select(patientid, all_of(vars)) %>%
+  distinct() %>%
+  select(-patientid) %>%
+  mutate(across(everything(), ~ factor(.x, levels = c("no", "yes"))))
+
+# ------------------------------------------------------------------------------
+# Function: Fisher test + corrected OR
+# ------------------------------------------------------------------------------
+
+pairwise_fisher <- function(x, y) {
   
-    "CombiIO, n (%)" = format_count_percentage(
-      count_combiIO,
-      safe_percentage(count_combiIO, n_samples)
-    ),
+  tbl <- table(x, y)
+  
+  # make sure table is always 2x2
+  tbl <- tbl[c("no", "yes"), c("no", "yes")]
+  
+  fisher_res <- fisher.test(tbl)
+  
+  # Haldane-Anscombe correction to avoid OR = 0 or Inf
+  tbl_corrected <- tbl + 0.5
+  
+  or_corrected <- (tbl_corrected["yes", "yes"] * tbl_corrected["no", "no"]) /
+    (tbl_corrected["yes", "no"] * tbl_corrected["no", "yes"])
+  
+  tibble(
+    p_value = fisher_res$p.value,
+    odds_ratio = as.numeric(or_corrected),
+    n_yes_yes = tbl["yes", "yes"],
+    n_yes_no  = tbl["yes", "no"],
+    n_no_yes  = tbl["no", "yes"],
+    n_no_no   = tbl["no", "no"]
+  )
+}
 
-    "Antibiotics, n (%)" = format_count_percentage(
-      count_antib,
-      safe_percentage(count_antib, n_samples)
-    ),
+# ------------------------------------------------------------------------------
+# Pairwise comparisons: only lower triangle
+# ------------------------------------------------------------------------------
 
-    "PPI, n (%)" = format_count_percentage(
-      count_ppi,
-      safe_percentage(count_ppi, n_samples)
+results <- expand.grid(
+  var1 = vars,
+  var2 = vars,
+  stringsAsFactors = FALSE
+) %>%
+  mutate(
+    var1_id = match(var1, vars),
+    var2_id = match(var2, vars)
+  ) %>%
+  filter(var1_id > var2_id) %>%
+  rowwise() %>%
+  mutate(
+    res = list(pairwise_fisher(meta_bin[[var1]], meta_bin[[var2]]))
+  ) %>%
+  unnest(res) %>%
+  ungroup()
+
+# ------------------------------------------------------------------------------
+# Multiple testing correction and labels
+# ------------------------------------------------------------------------------
+
+results <- results %>%
+  mutate(
+    p_adj = p.adjust(p_value, method = "BH"),
+    log2_or = log2(odds_ratio),
+
+    # cap for plotting only
+    log2_or_plot = pmax(pmin(log2_or, 4), -4),
+
+    signif_label = case_when(
+      p_adj < 0.001 ~ "***",
+      p_adj < 0.01  ~ "**",
+      p_adj < 0.05  ~ "*",
+      TRUE ~ ""
     )
   )
 
-  out[[tp]] <- summary_vec
-}
+# ------------------------------------------------------------------------------
+# Heatmap
+# ------------------------------------------------------------------------------
 
-table1_df <- as.data.frame(out, check.names = FALSE) %>% rownames_to_column("Type")
-colnames(table1_df)[1] <- ""
-fontsize <- 6
-
-g <- tableGrob(
-  table1_df,
-  rows = NULL,
-  theme = ttheme_default(
-    core = list(
-      fg_params = list(
-        fontfamily = "Arial",
-        fontsize = fontsize,
-        col = "black",
-        hjust = 0.5,
-        x = 0.5
-      ),
-      bg_params = list(fill = "white", col = "black", lwd = 1),
-      padding = unit(c(1.3, 1.5), "mm")  # (vertical, horizontal)
-    ),
-    colhead = list(
-      fg_params = list(
-        fontfamily = "Arial",
-        fontsize = fontsize,
-        col = "black"
-      ),
-      bg_params = list(fill = "white", col = "black", lwd = 1),
-      padding = unit(c(1.3, 1.5), "mm")
-    )
+ggplot(results, aes(x = var2, y = var1, fill = log2_or_plot)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = signif_label), size = 6, fontface = "bold") +
+  scale_fill_gradient2(
+    low = "#2166AC",
+    mid = "white",
+    high = "#B2182B",
+    midpoint = 0,
+    limits = c(-4, 4),
+    name = "log2(OR)\ncapped"
+  ) +
+  labs(
+    title = "Association between clinical metadata variables",
+    subtitle = "Color = corrected log2 odds ratio; stars = BH-adjusted Fisher exact test",
+    x = NULL,
+    y = NULL
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid = element_blank()
   )
-)
 
-# First column left aligned
-idx_left <- which(g$layout$l == 1 & g$layout$name %in% c("core-fg", "colhead-fg"))
-for (i in idx_left) {
-  g$grobs[[i]]$hjust <- 0
-  g$grobs[[i]]$x <- unit(0.04, "npc")
-}
+results_plot <- expand.grid(
+  var1 = vars,
+  var2 = vars,
+  stringsAsFactors = FALSE
+) %>%
+  mutate(
+    var1_id = match(var1, vars),
+    var2_id = match(var2, vars)
+  ) %>%
+  filter(var1_id > var2_id) %>%
+  rowwise() %>%
+  mutate(
+    res = list(pairwise_fisher(meta_bin[[var1]], meta_bin[[var2]]))
+  ) %>%
+  unnest(res) %>%
+  ungroup() %>%
+  mutate(
+    p_adj = p.adjust(p_value, method = "BH"),
+    log2_or = log2(odds_ratio),
+    log2_or_plot = pmax(pmin(log2_or, 4), -4),
+    signif_label = case_when(
+      p_adj < 0.001 ~ "***",
+      p_adj < 0.01  ~ "**",
+      p_adj < 0.05  ~ "*",
+      TRUE ~ ""
+    ),
+    var1 = factor(var1, levels = rev(vars)),
+    var2 = factor(var2, levels = vars)
+  )
 
-cairo_pdf(
-  file.path("results", "table_meta.pdf"),
-  width = 9/2.54, 
-  height = 4.5/2.54, 
-  family = "Arial"
-)
-grid.draw(g)
-dev.off()
+ggplot(results_plot, aes(x = var2, y = var1, fill = log2_or_plot)) +
+  geom_tile(color = "white", na.rm = FALSE) +
+  geom_text(aes(label = signif_label), size = 6, fontface = "bold") +
+  scale_x_discrete(drop = FALSE) +
+  scale_y_discrete(drop = FALSE) +
+  scale_fill_gradient2(
+    low = "#2166AC",
+    mid = "white",
+    high = "#B2182B",
+    midpoint = 0,
+    limits = c(-4, 4),
+    name = "log2(OR)\ncapped"
+  ) +
+  coord_fixed() +
+  labs(
+    title = "Association between clinical metadata variables",
+    subtitle = "Color = corrected log2 odds ratio; stars = BH-adjusted Fisher exact test",
+    x = NULL,
+    y = NULL
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.grid = element_blank()
+  )

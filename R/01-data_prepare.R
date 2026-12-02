@@ -49,15 +49,16 @@ primm <- primm_wide %>%
 ## ---------------------------- LOAD METADATA ----------------------------------
 # Read sample-level metadata
 metadata <- read.csv(file.path(in_dir, "samples_metadata_28.04.26.csv"))
-# The read_csv() function is better at handling booleans
-peplib <- read_csv(file.path(in_dir, "library_metadata_28.04.26.csv"))
+# Read peptide-level metadata
+peplib <- read.csv(file.path(in_dir, "library_metadata_28.04.26.csv"))
 
 # Create one-hot encoded group indicators for response and clinical covariates
 # stratified by timepoint. Missing and empty values are excluded so that no
 # columns such as antibiotics_NA_T1 are created
-group_vars <- c("response", "ORR", "toxicity", "colitis", "combiIO", "antibiotics", "ppi")
+group_vars <- c("response", "ORR", "toxicity", "colitis", "combiIO", "antibiotics", "PPI")
 
 metadata <- metadata %>%
+  rename(PPI = ppi) %>%  # for plotting
   pivot_longer(
     cols = all_of(group_vars),
     names_to = "group_type",
@@ -109,12 +110,10 @@ samples_meta <- metadata %>%
   ) %>%
   relocate(Sex, Age, .after = last_col())
 
-# Make peptide metadata compatible with downstream analysis (R and Python)
+# Make peptide metadata compatible with downstream analysis
 peplib <- peplib %>%
-  select(-Length) %>%  # Length and length making problems with DuckDB
-  rename(peptide_id = oligo) %>%
-  mutate(across(where(is.logical), ~ replace_na(.x, FALSE))) %>%
-  mutate(across(where(is.logical), as.integer))
+  select(-Length) %>%  # "Length" and "length" making problems with DuckDB
+  rename(peptide_id = oligo)  # has to match phipseq data "peptide_id" column
 
 # Data input for Carlos' automated report generator
 write.csv(primm_exist, exist_csv_path)
