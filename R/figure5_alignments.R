@@ -238,7 +238,8 @@ build_peptide_table <- function(df, id_col, font_size_pt = 12, font_family = "Ar
 # already present in the curated subset), then writes the combined table and
 # its peptide-level FASTA (and, optionally, a protein-level FASTA) to disk.
 build_peptide_set <- function(known_subset, enrich_subset, p_threshold,
-                              out_prefix, write_protein_fasta = FALSE) {
+                              out_prefix, write_protein_fasta = FALSE,
+                              tax_lookup = pep_tax) {
 
   known_sel <- known_subset %>%
     select(feature = oligo, aa_seq) %>%
@@ -250,6 +251,8 @@ build_peptide_set <- function(known_subset, enrich_subset, p_threshold,
   pep_set <- enrich_sel %>%
     full_join(known_sel, by = c("feature", "aa_seq")) %>%
     mutate(aa_seq = gsub("\\s*\\(\\d+/\\d+\\)", "", aa_seq)) %>%
+    left_join(tax_lookup, by = "feature") %>%
+    mutate(species_new = coalesce(mag_species, species)) %>%
     arrange(p_raw)
 
   write.csv(pep_set, paste0(out_prefix, ".csv"), row.names = FALSE)
@@ -352,6 +355,11 @@ pep_nr <- read.csv("data/raw/lmm50_min3_nonresponder_associated_balance_peptides
 # Peptides from the enrichment analysis
 pep_enrich <- read.csv("results/R_T0_vs_NR_T0/POP_framework/single_peptide.csv", row.names = 1)
 
+# Taxonomic assignment per peptide, from its top BLAST hit against the MAG catalogue
+pep_tax <- read.csv("data/raw/new_peptide_top_blast_hit.csv", na.strings = c("", "NA")) %>%
+  select(feature = peptide, mag_family, mag_genus, mag_species) %>%
+  distinct()
+
 # ==============================================================================
 # 2. Combine peptide sets and write CSV + FASTA files
 # ==============================================================================
@@ -385,15 +393,18 @@ pep_bac <- build_peptide_set(
 # ------------------------------------------------------------------------------
 pep_flag_print <- pep_flag %>%
   mutate(
-    Species = gsub(" (ex Arizal et al. 2022)", "", species, fixed = TRUE),
-    `Peptide ID` = gsub("agilent", "a", feature, fixed = TRUE)
+    # Species = gsub(" (ex Arizal et al. 2022)", "", species, fixed = TRUE),
+    Species = species_new,
+    `Peptide ID` = gsub("agilent", "a", feature, fixed = TRUE),
+    # 0-based library-design offset -> 1-based residue number
+    Start = pos + 1
   ) %>%
   arrange(Species, len_seq, pos) %>%
   select(
     `Peptide ID`,
     Species,
     Length = len_seq,
-    Start = pos,
+    Start,
     R = percent1,
     NR = percent2,
     Ratio = ratio,
@@ -412,14 +423,16 @@ gt_to_pdf(tbl_flag, "results/alignments/figure_5b.pdf")
 pep_ebv_print <- pep_ebv %>%
   mutate(
     `Peptide ID` = gsub("agilent", "a", feature, fixed = TRUE),
-    `Peptide ID` = gsub("twist", "t", `Peptide ID`, fixed = TRUE)
+    `Peptide ID` = gsub("twist", "t", `Peptide ID`, fixed = TRUE),
+    # 0-based library-design offset -> 1-based residue number
+    Start = pos + 1
   ) %>%
   arrange(pos, `Peptide ID`) %>%
   select(
     `Peptide ID`,
     Protein = uniblast_protein_name,
     Length = len_seq,
-    Start = pos,
+    Start,
     R = percent1,
     NR = percent2,
     Ratio = ratio,
@@ -437,7 +450,6 @@ gt_to_pdf(tbl_ebv, "results/alignments/figure_5f.pdf")
 # ------------------------------------------------------------------------------
 # These were selected from the msa alignment further down based on which
 # sequences aligned visually (results/alignments/figure_5k_supp.pdf).
-# TODO: note which alignment file/session these were picked from.
 pep_nams_bac <- c(
   "a_64147", "a_92686", "a_174704", "a_200833", "a_204343", "a_88956", "a_200789",
   "a_200788", "a_206027", "a_206026", "a_206029", "a_205570", "a_206025"
@@ -445,10 +457,12 @@ pep_nams_bac <- c(
 
 pep_bac_print <- pep_bac %>%
   mutate(
-    Species = gsub(" (ex Arizal et al. 2022)", "", species, fixed = TRUE),
+    Species = species_new,
     `Peptide ID` = gsub("agilent", "a", feature, fixed = TRUE),
     `Peptide ID` = gsub("twist", "t", `Peptide ID`, fixed = TRUE),
-    Species = if_else(`Peptide ID` == "a_200789", "Parabacteroides merdae", Species),
+    # Species = if_else(`Peptide ID` == "a_200789", "Parabacteroides merdae", Species),
+    # 0-based library-design offset -> 1-based residue number
+    Start = pos + 1
   ) %>%
   filter(`Peptide ID` %in% pep_nams_bac) %>%
   arrange(Species, len_seq, pos) %>%
@@ -456,7 +470,7 @@ pep_bac_print <- pep_bac %>%
     `Peptide ID`,
     Species,
     Length = len_seq,
-    Start = pos,
+    Start,
     R = percent1,
     NR = percent2,
     Ratio = ratio,
@@ -610,9 +624,8 @@ alignment_df <- tibble(
 # ... in length order (shortest protein first).
 raw_protein_lengths <- pep_flag %>%
   rename(protein_id = prot_name) %>%
-  select(protein_id, species, len_seq) %>%
-  distinct() %>%
-  mutate(species = gsub(" (ex Arizal et al. 2022)", "", species, fixed = TRUE))
+  select(protein_id, species = species_new, len_seq) %>%
+  distinct()
 
 dup_lengths <- raw_protein_lengths %>% count(protein_id) %>% filter(n > 1)
 if (nrow(dup_lengths) > 0) {
@@ -627,8 +640,7 @@ if (nrow(dup_lengths) > 0) {
 # of each protein under that ordering gives the protein order used here, so
 # Figure 5d's protein tracks line up with Figure 5c's peptide order.
 protein_order <- pep_flag %>%
-  mutate(species = gsub(" (ex Arizal et al. 2022)", "", species, fixed = TRUE)) %>%
-  arrange(species, len_seq, pos) %>%
+  arrange(species_new, len_seq, pos) %>%
   distinct(prot_name) %>%
   pull(prot_name)
 
