@@ -1331,7 +1331,7 @@ for (i in idx_left) {
 }
 
 cairo_pdf(
-  file.path("results", "table_meta.pdf"),
+  file.path("results", "figure_1b.pdf"),
   width = 9/2.54, 
   height = 4.5/2.54, 
   family = "Arial"
@@ -1511,7 +1511,7 @@ p_corr_heat <- ggplot(df_comb, aes(x = x_comb, y = y_comb, fill = pearson)) +
   )
 
 ggsave(
-  filename = file.path("results", "corr_heatmap_plot.pdf"),
+  filename = file.path("results", "figure_1e_1.pdf"),
   plot = p_corr_heat,
   width = 8.4, height = 8.4, units = "cm",
   device = cairo_pdf, bg = "white"
@@ -1604,7 +1604,7 @@ p_corr_bars <- ggplot(matched_df, aes(x = time_comp, y = mean, fill = group)) +
   )
 
 ggsave(
-  filename = file.path("results", "corr_bars_plot.pdf"),
+  filename = file.path("results", "figure_1e_4.pdf"),
   plot = p_corr_bars,
   width = 8.8, height = 8.8, units = "cm",
   device = cairo_pdf, bg = "white"
@@ -1702,7 +1702,7 @@ p_class_tp_box <- class_tp_df %>%
   )
 
 ggsave(
-  filename = file.path("results", "class_tp_box_plot.pdf"),
+  filename = file.path("results", "figure_2f.pdf"),
   plot = p_class_tp_box,
   width = 17.6, height = 8.8, units = "cm",
   device = cairo_pdf, bg = "white"
@@ -1778,7 +1778,7 @@ p_time_diff <- meta %>%
   )
 
 ggsave(
-  filename = file.path("results", "time_diff_plot.pdf"),
+  filename = file.path("results", "figure_1b_supp.pdf"),
   plot = p_time_diff,
   width = 8.8, height = 8.8, units = "cm",
   device = cairo_pdf, bg = "white"
